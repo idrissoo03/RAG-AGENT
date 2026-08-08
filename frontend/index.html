@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Assistant IA — RAG + Agent</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<style>
+  :root{--bg:#0f1115;--panel:#171a21;--accent:#5b8def;--text:#e8eaed;--muted:#8a8f98;}
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);
+       display:flex;justify-content:center;padding:32px 16px;}
+  .app{width:100%;max-width:720px;display:flex;flex-direction:column;height:85vh;
+       background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.4);}
+  header{padding:16px 20px;border-bottom:1px solid #262a33;}
+  header h1{margin:0;font-size:16px;font-weight:600;}
+  header p{margin:4px 0 0;font-size:12px;color:var(--muted);}
+  #log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px;}
+  .msg{max-width:85%;padding:10px 14px;border-radius:12px;line-height:1.5;font-size:14px;}
+  .msg.user{white-space:pre-wrap;}
+  .msg p{margin:0 0 8px;}
+  .msg p:last-child{margin-bottom:0;}
+  .msg table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12.5px;}
+  .msg th,.msg td{border:1px solid #383e4c;padding:6px 8px;text-align:left;}
+  .msg th{background:#2a2f3b;}
+  .msg code{background:#0f1115;padding:2px 5px;border-radius:4px;font-size:12.5px;}
+  .msg pre{background:#0f1115;padding:10px;border-radius:8px;overflow-x:auto;}
+  .msg ul,.msg ol{margin:6px 0;padding-left:20px;}
+  .user{align-self:flex-end;background:var(--accent);color:white;border-bottom-right-radius:2px;}
+  .agent{align-self:flex-start;background:#232733;border-bottom-left-radius:2px;}
+  .agent.pending{color:var(--muted);font-style:italic;}
+  form{display:flex;gap:8px;padding:14px;border-top:1px solid #262a33;}
+  input{flex:1;padding:11px 14px;border-radius:9px;border:1px solid #2c313d;background:#0f1115;color:var(--text);font-size:14px;}
+  input:focus{outline:1px solid var(--accent);}
+  button{padding:0 18px;border:none;border-radius:9px;background:var(--accent);color:white;font-weight:600;cursor:pointer;}
+  button:disabled{opacity:.5;cursor:default;}
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Assistant IA</h1>
+      <p>RAG + agent à outils — connecté à l'API locale (FastAPI)</p>
+    </header>
+    <div id="log"></div>
+    <form id="form">
+      <input id="input" type="text" placeholder="Pose une question..." autocomplete="off" />
+      <button type="submit">Envoyer</button>
+    </form>
+  </div>
+
+<script>
+const API_URL = "http://localhost:8000/chat";
+const log = document.getElementById("log");
+const form = document.getElementById("form");
+const input = document.getElementById("input");
+
+function renderContent(div, text, who){
+  if (who === "user") {
+    div.textContent = text; // pas de rendu markdown pour ce que l'utilisateur tape
+    return;
+  }
+  div.innerHTML = marked.parse(text); // rend le markdown (titres, tableaux, listes...)
+  if (window.renderMathInElement) {
+    renderMathInElement(div, {
+      delimiters: [
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "$$", right: "$$", display: true },
+      ],
+    });
+  }
+}
+
+function addMessage(text, who, pending=false){
+  const div = document.createElement("div");
+  div.className = `msg ${who}${pending ? " pending" : ""}`;
+  renderContent(div, text, who);
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const message = input.value.trim();
+  if (!message) return;
+  addMessage(message, "user");
+  input.value = "";
+  input.disabled = true;
+
+  const pendingEl = addMessage("...", "agent", true);
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderContent(pendingEl, data.reply, "agent");
+    pendingEl.classList.remove("pending");
+    log.scrollTop = log.scrollHeight;
+  } catch (err) {
+    pendingEl.textContent = "Erreur : impossible de contacter l'API (" + err.message + "). Vérifie que le backend tourne sur localhost:8000.";
+    pendingEl.classList.remove("pending");
+  } finally {
+    input.disabled = false;
+    input.focus();
+  }
+});
+</script>
+</body>
+</html>
